@@ -9,6 +9,7 @@
 import type { ChannelAdapter } from './channel-adapter';
 // The single, intentional core -> channel reference (see registerAllChannels below).
 import { webexMessagingAdapter } from '../channels/webex-messaging/adapter';
+import { teamsAdapter } from '../channels/teams/adapter';
 
 const adapters = new Map<string, ChannelAdapter>();
 
@@ -44,4 +45,5 @@ export function listChannels(): ChannelAdapter[] {
  */
 export function registerAllChannels(): void {
   registerChannel(webexMessagingAdapter);
+  registerChannel(teamsAdapter);
 }

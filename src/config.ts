@@ -62,6 +62,38 @@ export const config = {
      */
     businessAddress: env('WEBEX_MESSAGING_BUSINESS_ADDRESS'),
   },
+
+  /**
+   * Microsoft Teams (Bot Framework) channel config.
+   *
+   * No `webhookSecret` field here, unlike Webex Messaging — Teams doesn't use a
+   * shared-secret HMAC scheme. Inbound requests carry a JWT signed by Microsoft
+   * Entra ID; the bot verifies it against Microsoft's public keys with this
+   * `appId` as the expected audience. See docs/teams-webhooks.md.
+   */
+  teams: {
+    /** Azure Bot / Teams app registration ID + password (Bot Framework OAuth). */
+    appId: env('TEAMS_APP_ID'),
+    appPassword: env('TEAMS_APP_PASSWORD'),
+    /**
+     * Only needed if the Azure Bot app registration is SINGLE-tenant (the
+     * current Azure default for new registrations) — the OAuth login URL
+     * then needs this real tenant ID instead of the fixed "botframework.com"
+     * multi-tenant placeholder. Leave unset for a multi-tenant registration.
+     * See src/channels/teams/client.ts and docs/teams-webhooks.md.
+     */
+    tenantId: env('TEAMS_TENANT_ID'),
+    /** Must match the Custom Messaging channel name in Control Hub. */
+    channelName: env('TEAMS_CHANNEL_NAME', 'teams'),
+    /**
+     * Business address configured on THIS channel's own Custom Messaging asset —
+     * NOT shareable with another channel's value. See
+     * docs/architecture-multi-channel.md -> "Per-channel WxCC config: business
+     * address isn't shared either" for why (destination.id resolves to exactly
+     * one asset -> one entry point -> one flow).
+     */
+    businessAddress: env('TEAMS_BUSINESS_ADDRESS'),
+  },
 } as const;
 
 export type Config = typeof config;

@@ -55,15 +55,17 @@ src/
       client.ts        # Calls the Webex Messaging API to send replies / fetch message text
       manifest.ts
     _channel-template/ # Copy this folder to start a new channel. Every file has TODOs.
-    teams/             # (later)
+    teams/             # Second channel, built from the template. See docs/channels/teams.md.
     telegram/          # (later)
 docs/
   architecture-multi-channel.md   # this file
   adding-a-new-channel.md          # step-by-step walkthrough for the next channel
   wxcc-byoc-custom-messaging.md
   webex-messaging-webhooks.md
+  teams-webhooks.md
   channels/
     webex-messaging.md             # channel-specific notes, gotchas, links
+    teams.md                       # ditto, for Teams
 ```
 
 ## The `ChannelAdapter` contract (conceptual — implement in TypeScript)

@@ -261,6 +261,28 @@ file — the rest of the codebase depends only on its interface.
   a mismatched or missing secret → 401). See `docs/wxcc-webhooks-cc.md` for the recommended
   event list and the request shape.
 
+**Teams channel — second channel, in progress (not yet a confirmed end-to-end slice):**
+- ✅ `src/channels/teams/` fully implements the `ChannelAdapter` contract (JWT
+  verification, inbound parsing, outbound send via the Bot Framework Connector),
+  unit-tested (`tests/teams-*.test.ts`). Inbound JWT verification has been
+  confirmed against live Teams traffic; a full round-trip (customer message →
+  WxCC task → agent reply delivered back into Teams) has not yet been confirmed
+  working end-to-end as a whole.
+- ❌ Attachments: not implemented (`capabilities.attachments: false`) — inbound
+  ignored, outbound dropped with a console warning rather than sent.
+- **Two confirmed live discrepancies vs. Microsoft's own docs** (both fixed, both
+  documented in `docs/teams-webhooks.md`'s "Quirks and gotchas"): the inbound
+  JWT's serviceUrl-binding claim is `serviceurl` (all lowercase), not `serviceUrl`
+  as documented; and the outbound OAuth login URL differs by whether the Azure
+  Bot app registration is single- vs. multi-tenant (`TEAMS_TENANT_ID` env var
+  added to handle the single-tenant case — Azure's current default for new
+  registrations).
+- See `docs/channels/teams.md` for full implementation detail, including a
+  worked-through bug writeup (the per-conversation serviceUrl/identity cache was
+  initially populated inside a `ChannelAdapter` method — `resolveExternalConversationId`
+  — that this codebase's webhook routes never actually call; useful reading
+  before building the next channel's equivalent cache, if it needs one).
+
 ## Working agreements
 
 - Never commit secrets. All credentials go in `.env` (gitignored), referenced by name only.

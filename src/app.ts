@@ -10,6 +10,8 @@ import express, { type Express, type Router } from 'express';
 export interface AppRoutes {
   /** Webex Messaging inbound webhook (customer -> middleware). */
   webexInbound?: Router;
+  /** Teams (Bot Framework messaging endpoint) inbound webhook (customer -> middleware). */
+  teamsInbound?: Router;
   /** WxCC outbound webhook (agent/flow reply -> middleware). */
   wxccOutbound?: Router;
   /**
@@ -33,6 +35,7 @@ export function createApp(routes: AppRoutes = {}): Express {
   });
 
   if (routes.webexInbound) app.use('/webhooks/webex-messaging', routes.webexInbound);
+  if (routes.teamsInbound) app.use('/webhooks/teams', routes.teamsInbound);
   if (routes.wxccOutbound) app.use('/webhooks/wxcc', routes.wxccOutbound);
   if (routes.files) app.use('/files', routes.files);
 
