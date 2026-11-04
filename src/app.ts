@@ -29,7 +29,7 @@ export function createApp(routes: AppRoutes = {}): Express {
   // routes need the RAW body for signature verification and apply express.raw()
   // themselves. A global json parser here would consume the stream and break HMAC.
   app.get('/healthz', (_req, res) => {
-    res.status(200).json({ status: 'ok' });
+    res.status(200).json({ status: 'ok', node: process.version });
   });
 
   if (routes.webexInbound) app.use('/webhooks/webex-messaging', routes.webexInbound);

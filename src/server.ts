@@ -74,7 +74,7 @@ function main(): void {
   });
 
   app.listen(config.port, '0.0.0.0', () => {
-    console.log(`wxcc-byoc-middleware listening on :${config.port}`);
+    console.log(`wxcc-byoc-middleware listening on :${config.port} (Node ${process.version})`);
   });
 }
 
