@@ -28,7 +28,12 @@ export function createApp(routes: AppRoutes = {}): Express {
   // is up. NOTE: JSON body parsing is intentionally NOT enabled globally — webhook
   // routes need the RAW body for signature verification and apply express.raw()
   // themselves. A global json parser here would consume the stream and break HMAC.
-  app.get('/healthz', (_req, res) => {
+  //
+  // Two paths, same handler: Cloud Run's front end reserves `/healthz` on the public
+  // *.run.app URL and answers it with its own 404 (the request never reaches this
+  // container), so `/healthz` is only reachable from inside — e.g. local runs and
+  // container probes. `/api/health` is the one you can `curl` from outside.
+  app.get(['/healthz', '/api/health'], (_req, res) => {
     res.status(200).json({ status: 'ok', node: process.version });
   });
 
