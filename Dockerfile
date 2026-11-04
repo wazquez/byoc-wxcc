@@ -5,7 +5,7 @@
 # and binds 0.0.0.0 — see src/server.ts.
 
 # ---- Build stage: compile TypeScript -> dist/ ----
-FROM node:20-slim AS build
+FROM node:24-slim AS build
 WORKDIR /app
 
 # Install all deps (including dev) against the lockfile for a reproducible build.
@@ -17,7 +17,7 @@ COPY src ./src
 RUN npm run build
 
 # ---- Runtime stage: production deps + compiled output only ----
-FROM node:20-slim AS runtime
+FROM node:24-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 
