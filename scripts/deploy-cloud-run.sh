@@ -37,6 +37,7 @@ gcloud run deploy "$CLOUD_RUN_SERVICE" \
   --region "$GCP_REGION" \
   --project "$GCP_PROJECT" \
   --no-invoker-iam-check \
+  --update-labels intended_public=true,non_native_auth=true \
   --platform managed \
   --port=8080 \
   --min-instances=1 \
