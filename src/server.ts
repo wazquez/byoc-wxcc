@@ -16,6 +16,8 @@ import { wxccWebhookRoute } from './core/webhooks/route';
 import { filesRoute } from './core/files';
 import { webexMessagingAdapter, webexMessagingFileRelay } from './channels/webex-messaging/adapter';
 import { webexMessagingWebhookRoute } from './channels/webex-messaging/webhook-route';
+import { teamsAdapter } from './channels/teams/adapter';
+import { teamsWebhookRoute } from './channels/teams/webhook-route';
 
 function buildOrchestrator(): Orchestrator {
   // State + auth: in-memory for the first slice, both behind swappable interfaces.
@@ -39,6 +41,7 @@ function buildOrchestrator(): Orchestrator {
   // registerChannel() in registry.ts.
   const businessAddressByChannel: Record<string, string> = {
     [config.webexMessaging.channelName]: config.webexMessaging.businessAddress,
+    [config.teams.channelName]: config.teams.businessAddress,
   };
 
   return new Orchestrator({
@@ -59,6 +62,7 @@ function main(): void {
 
   const app = createApp({
     webexInbound: webexMessagingWebhookRoute(webexMessagingAdapter, orchestrator.handleInboundMessage),
+    teamsInbound: teamsWebhookRoute(teamsAdapter, orchestrator.handleInboundMessage),
     wxccOutbound: wxccWebhookRoute({
       secret: config.wxcc.assetWebhookSecret,
       onOutboundEvent: orchestrator.handleOutboundEvent,
