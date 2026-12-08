@@ -17,16 +17,22 @@ function jsonResponse(body: object, ok = true, status = 200) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+// These tests pin the GA ("enhanced") BYOC wire contract from Cisco's guide
+// (developer.webex.com .../bring-your-own-custom-messaging-channel): address-based
+// origin/destination, everything channel-related under `channelProperties`, and
+// `direction` + `timestampEpoch` inside `message`. The legacy shape
+// (`channelParams`, `origin.id`, `fileUrl`, `mediaType`) must NOT be sent — the guide
+// says the two schemas are not interchangeable and sending both is not supported.
 describe('WxccTasksClient', () => {
-  it('creates a task and returns the taskId from data.id', async () => {
+  it('creates a task with the GA channelProperties body and returns the taskId from data.id', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: 'task-123' } }));
     vi.stubGlobal('fetch', fetchMock);
 
     const client = new WxccTasksClient(BASE, tokenManager());
     const taskId = await client.createTask({
-      originId: 'customer-1',
+      originAddress: 'customer-1',
       originName: 'Customer One',
-      destinationId: 'webex-messaging',
+      destinationAddress: 'support@channel.biz',
       channel: 'Webex-messaging',
       message: { aliasId: 'a1', text: 'hello', timestamp: 111 },
     });
@@ -36,48 +42,151 @@ describe('WxccTasksClient', () => {
     expect(url).toBe(`${BASE}/v2/tasks`);
     expect(init.method).toBe('POST');
     expect(init.headers.Authorization).toBe('Bearer tok');
-    const sent = JSON.parse(init.body);
-    expect(sent).toMatchObject({
-      channelType: 'customMessaging',
-      channel: 'Webex-messaging',
-      // origin/destination are objects (matches spec + confirmed working request).
-      origin: { id: 'customer-1', name: 'Customer One' },
-      destination: { id: 'webex-messaging', type: 'businessAddress' },
-      channelParams: { type: 'text', message: { aliasId: 'a1', text: 'hello', timestamp: 111 } },
+    // toEqual (not toMatchObject): the exact body matters, including the ABSENCE of
+    // every legacy field.
+    expect(JSON.parse(init.body)).toEqual({
+      origin: { address: 'customer-1', type: 'customerAddress', name: 'Customer One' },
+      destination: { address: 'support@channel.biz', type: 'businessAddress' },
+      channelProperties: {
+        channelType: 'customMessaging',
+        channel: 'Webex-messaging',
+        message: {
+          type: 'text',
+          direction: 'inbound',
+          aliasId: 'a1',
+          text: 'hello',
+          timestampEpoch: 111,
+        },
+      },
     });
   });
 
-  it('sends channelParams.type "text-with-attachments" when attachments are present', async () => {
+  it('falls back to the origin address for origin.name when no display name is given', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: 'task-1' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WxccTasksClient(BASE, tokenManager());
+    await client.createTask({
+      originAddress: 'customer-1',
+      destinationAddress: 'support@channel.biz',
+      channel: 'ch',
+      message: { aliasId: 'a1', text: 'hello', timestamp: 111 },
+    });
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).origin).toEqual({
+      address: 'customer-1',
+      type: 'customerAddress',
+      name: 'customer-1',
+    });
+  });
+
+  it('sends type "text-with-attachments" and maps attachment fileUrl -> url when attachments are present', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: 'task-456' } }));
     vi.stubGlobal('fetch', fetchMock);
 
     const client = new WxccTasksClient(BASE, tokenManager());
     const attachments = [{ fileName: 'order.pdf', mimeType: 'application/pdf', fileUrl: 'https://relay.example/files/1' }];
     await client.createTask({
-      originId: 'customer-1',
-      destinationId: 'webex-messaging',
+      originAddress: 'customer-1',
+      destinationAddress: 'support@channel.biz',
       channel: 'Webex-messaging',
       message: { aliasId: 'a1', text: 'see attached', timestamp: 111, attachments },
     });
 
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(sent.channelParams).toMatchObject({
+    expect(sent.channelProperties.message).toEqual({
       type: 'text-with-attachments',
-      message: { aliasId: 'a1', text: 'see attached', attachments },
+      direction: 'inbound',
+      aliasId: 'a1',
+      text: 'see attached',
+      timestampEpoch: 111,
+      // Core's NormalizedAttachment says `fileUrl`; the WxCC wire says `url`.
+      attachments: [{ fileName: 'order.pdf', mimeType: 'application/pdf', url: 'https://relay.example/files/1' }],
     });
   });
 
-  it('appends a message to the correct task path', async () => {
+  it('allows an attachment-only message: empty text is valid when at least one attachment is supplied', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: 'task-1' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WxccTasksClient(BASE, tokenManager());
+    await client.createTask({
+      originAddress: 'c',
+      destinationAddress: 'd',
+      channel: 'ch',
+      message: {
+        aliasId: 'a',
+        text: '',
+        timestamp: 1,
+        attachments: [{ fileName: 'a.png', mimeType: 'image/png', fileUrl: 'https://relay.example/files/2' }],
+      },
+    });
+
+    const message = JSON.parse(fetchMock.mock.calls[0][1].body).channelProperties.message;
+    expect(message.type).toBe('text-with-attachments');
+    expect(message.text).toBe('');
+  });
+
+  it('omits the attachments field for a text-only message (an empty array is rejected for type "text")', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: 'task-1' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WxccTasksClient(BASE, tokenManager());
+    await client.createTask({
+      originAddress: 'c',
+      destinationAddress: 'd',
+      channel: 'ch',
+      message: { aliasId: 'a', text: 'hi', timestamp: 1, attachments: [] },
+    });
+
+    const message = JSON.parse(fetchMock.mock.calls[0][1].body).channelProperties.message;
+    expect(message.type).toBe('text');
+    expect(message).not.toHaveProperty('attachments');
+  });
+
+  it.each([
+    ['empty', ''],
+    ['whitespace-only', '   \n '],
+  ])('rejects a message with %s text and no attachments before calling WxCC', async (_label, text) => {
+    // WxCC would reject this with a 400 / INVALID_CONTENT; failing here gives a clear
+    // local error instead and saves a round trip.
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new WxccTasksClient(BASE, tokenManager());
+    await expect(
+      client.createTask({
+        originAddress: 'c',
+        destinationAddress: 'd',
+        channel: 'ch',
+        message: { aliasId: 'a', text, timestamp: 1 },
+      }),
+    ).rejects.toThrow(/no text and no attachments/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('appends a message to the correct task path with channelProperties (no mediaType/channelParams)', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: 'a2' } }));
     vi.stubGlobal('fetch', fetchMock);
 
     const client = new WxccTasksClient(BASE, tokenManager());
-    await client.appendMessage('task-123', { aliasId: 'a2', text: 'more', timestamp: 222 });
+    await client.appendMessage('task-123', 'Webex-messaging', { aliasId: 'a2', text: 'more', timestamp: 222 });
 
     expect(fetchMock.mock.calls[0][0]).toBe(`${BASE}/v2/tasks/task-123/messages`);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
-      mediaType: 'customMessaging',
-      channelParams: { message: { aliasId: 'a2', text: 'more' } },
+    // The Task Messages body carries NO origin/destination (the URL identifies the
+    // task), but `channel` is required and must match the one used at Create Task.
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      channelProperties: {
+        channelType: 'customMessaging',
+        channel: 'Webex-messaging',
+        message: {
+          type: 'text',
+          direction: 'inbound',
+          aliasId: 'a2',
+          text: 'more',
+          timestampEpoch: 222,
+        },
+      },
     });
   });
 
@@ -94,7 +203,7 @@ describe('WxccTasksClient', () => {
 
     const client = new WxccTasksClient(BASE, tokenManager());
     const taskId = await client.createTask({
-      originId: 'c', destinationId: 'd', channel: 'ch', message: { aliasId: 'a', text: 't', timestamp: 1 },
+      originAddress: 'c', destinationAddress: 'd', channel: 'ch', message: { aliasId: 'a', text: 't', timestamp: 1 },
     });
 
     expect(taskId).toBe('task-9');
@@ -106,7 +215,7 @@ describe('WxccTasksClient', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ msg: 'bad' }, false, 400)));
     const client = new WxccTasksClient(BASE, tokenManager());
     await expect(
-      client.createTask({ originId: 'c', destinationId: 'd', entryPointId: 'ep', channel: 'ch', message: { aliasId: 'a', text: 't', timestamp: 1 } }),
+      client.createTask({ originAddress: 'c', destinationAddress: 'd', channel: 'ch', message: { aliasId: 'a', text: 't', timestamp: 1 } }),
     ).rejects.toThrow(/failed: 400/);
   });
 });

@@ -165,23 +165,43 @@ with two different verification schemes. Implementations are separate, never sha
 - Implementation: `src/core/wxcc/token-manager.ts` — refreshes proactively on unknown age
   or near-expiry, persists rotated tokens via `TokenStore` interface.
 
-## WxCC API — observed spec gaps
+## WxCC API — GA ("enhanced") BYOC contract
 
-The live Create Task API (`POST /v2/tasks`) deviates from the captured BYOC specification
-document in specific, documented ways. These gaps are **confirmed via live testing** against
-the production API. Future maintainers should treat the live API as authoritative:
+Cisco moved BYOC from beta to GA and changed the JSON structures (paths unchanged:
+`POST /v2/tasks`, `POST /v2/tasks/{taskId}/messages`). This middleware speaks **only the GA
+contract** — the old and new schemas are not interchangeable and must never be sent together.
+Source of truth: the BYOC guide + Cisco's "BYOC and Work Item migration guide" (see the capture
+notes at the top of `docs/wxcc-byoc-custom-messaging.md`). Implemented in
+`src/core/wxcc/tasks-client.ts` (requests) and `src/core/orchestration/orchestrator.ts`
+(webhook reader) — if the API changes again, those two files are the whole blast radius.
 
-| Field | Captured spec | Live API | Status |
-|-------|---|---|---|
-| Endpoint | `/v1/tasks` | `/v2/tasks` | **Use v2** |
-| `origin` | object `{id, name}` | object `{id, name}` | ✓ Spec correct |
-| `destination` | object `{id, type}` | object `{id, type}` | ✓ Spec correct |
-| `entryPointId` | omitted | **required** | **Spec incomplete** |
-| `mediaType` | omitted (Create example) | **not required** | Spec ambiguous (appears only in Append) |
+| Beta (removed) | GA (current) |
+|---|---|
+| `origin: {id, name}` | `origin: {address, type: "customerAddress", name}` |
+| `destination: {id, type}` | `destination: {address, type: "businessAddress"}` |
+| top-level `channelType`, `channel`, `channelParams{type, message}` | `channelProperties{channelType, channel, message{type, direction, ...}}` |
+| *(no direction)* | `message.direction: "inbound"` (required, lowercase) |
+| `message.timestamp` | `message.timestampEpoch` (integer epoch **ms**) |
+| attachment `fileUrl` | attachment `url` (HTTPS, ≤2000 chars, fetchable without auth) |
+| Append body `{mediaType, channelParams}` | Append body `{channelProperties}` — `channel` is required and must match Create Task |
+| webhook `data.messageDirection` (`OUTBOUND`) | webhook `data.channelProperties.message.direction` (lowercase `outbound`) |
+| webhook `data.channelParams` | webhook `data.channelProperties` |
 
-Implementation in `src/core/wxcc/tasks-client.ts` reflects the live API (v2, objects for
-origin/destination, no entryPointId, no mediaType). If future API changes, update that one
-file — the rest of the codebase depends only on its interface.
+Gotchas that bite in practice:
+- **Two direction fields.** `data.direction` is the *task's* direction (uppercase; stays `INBOUND`
+  even for agent replies on a customer-created task). Only `channelProperties.message.direction`
+  says whether to relay. Reading the wrong one drops every reply.
+- **Silent-failure guard:** if a `task-message:appended` still arrives in the beta shape, the
+  orchestrator logs a loud `pre-GA (legacy) shape` warning instead of silently dropping it —
+  that means the org isn't on the enhanced BYOC release (or the flow's Parse mappings weren't updated).
+- **Message rules** (enforced locally in `toChannelProperties`): type `text` needs non-blank text
+  and *no* `attachments` field (not even `[]`); `text-with-attachments` may have `text: ""` if
+  there's ≥1 attachment (WxCC supplies "Here are your attachments").
+- **Outbound timestamps:** `message.timestamp` is now an ISO *string*; use `timestampEpoch`.
+- **Encrypted outbound attachments** (`encrypted: true`) need the Webex Decryption SDK — not
+  implemented; they're skipped with a warning (the demo org has encryption off).
+- **Flow Designer** (outside this repo): Start / Send Custom Message / Receive Message Parse
+  settings must be updated to the new `MediaPayload`/`ChannelProperties` paths (`$.message.text`, ...).
 
 ## Key WxCC API behaviors
 

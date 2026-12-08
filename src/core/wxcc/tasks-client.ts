@@ -1,20 +1,27 @@
 // WxCC Tasks API client (channel-agnostic core).
 //
-// Wraps the three Custom Messaging endpoints the middleware calls, confirmed from the
-// Tasks API reference (region host + paths):
-//   Create Task:     POST {base}/v1/tasks
-//   Append message:  POST {base}/v1/tasks/{taskId}/messages
-//   End Task:        POST {base}/v1/tasks/{taskId}/end
+// Wraps the three Custom Messaging endpoints the middleware calls:
+//   Create Task:     POST {base}/v2/tasks
+//   Append message:  POST {base}/v2/tasks/{taskId}/messages
+//   End Task:        POST {base}/v2/tasks/{taskId}/end
 // Base URL is region-specific (config.wxcc.apiBaseUrl).
+//
+// Wire contract: the GA ("enhanced") BYOC contract from Cisco's guide
+// (developer.webex.com/webex-contact-center/docs/bring-your-own-custom-messaging-channel)
+// — address-based origin/destination, and everything channel-related nested under
+// `channelProperties` (channelType, channel, message{type, direction, aliasId, text,
+// attachments[], timestampEpoch}). It REPLACES the beta shape (`channelParams`,
+// `origin.id`, `fileUrl`, `mediaType`, `timestamp`); the two are not interchangeable
+// and must never be sent together. See docs/wxcc-byoc-custom-messaging.md.
 //
 // Auth uses the WxccTokenManager. Because an access token can be revoked before its
 // nominal expiry, every call refreshes-and-retries ONCE on a 401 (the reactive half
-// of the token strategy; the token manager handles the proactive half). Domain-level
-// message shapes come from the BYOC spec (docs/wxcc-byoc-custom-messaging.md).
+// of the token strategy; the token manager handles the proactive half).
 //
-// Reminder (CLAUDE.md): a 201 from Create Task only means "accepted" — real success
-// is the task:new subscription event, real failure is task:failed. This client
-// returns the taskId; lifecycle confirmation is a separate concern.
+// Reminder (CLAUDE.md): a 202 from Create Task / Task Messages only means "accepted
+// for async processing" — real success is the task:new / task-message:appended
+// subscription event, real failure is task:failed / task-message:append-failed. This
+// client returns the taskId; lifecycle confirmation is a separate concern.
 
 import type { WxccTokenManager } from './token-manager';
 import type { NormalizedAttachment } from '../channel-adapter';
@@ -23,54 +30,94 @@ import type { NormalizedAttachment } from '../channel-adapter';
  * One normalized message going into WxCC (inbound direction: Create Task / Task
  * Messages). `attachments` uses the SAME `NormalizedAttachment` shape core passes
  * around everywhere else (`{fileName, mimeType, fileUrl}`) — the mapping to WxCC's
- * wire field names happens once, inside `toChannelParams()` below.
+ * wire field names (`url`, `timestampEpoch`, ...) happens once, inside
+ * `toChannelProperties()` below.
  */
 export interface WxccOutboundMessagePayload {
   aliasId: string;
   text: string;
+  /** Message time as epoch MILLISECONDS (sent as `timestampEpoch`; seconds/ISO are rejected). */
   timestamp: number;
   /** Omit or leave empty for a text-only message. */
   attachments?: NormalizedAttachment[];
 }
 
 export interface CreateTaskParams {
-  /** Middleware-managed customer identifier (origin.id). */
-  originId: string;
-  /** Optional customer display name (origin.name); falls back to originId. */
+  /** Middleware-managed customer identifier (origin.address). */
+  originAddress: string;
+  /** Optional customer display name (origin.name); falls back to originAddress. */
   originName?: string;
-  /** Business address configured on the asset (destination.id). */
-  destinationId: string;
+  /** Business address configured on the asset (destination.address). */
+  destinationAddress: string;
   /** Custom Messaging channel name as configured in Control Hub. */
   channel: string;
   message: WxccOutboundMessagePayload;
 }
 
 /**
- * Builds the `channelParams` object shared by Create Task and Append Message.
- * `type` MUST be `"text-with-attachments"` whenever attachments are present — a
- * plain `"text"` message with a populated `attachments` array is rejected by WxCC
- * (docs/wxcc-byoc-custom-messaging.md "Message type validation checks"). Message
- * fields happen to match `NormalizedAttachment`'s shape 1:1 here (`fileName`,
- * `mimeType`, `fileUrl`) — INBOUND-only; WxCC's OUTBOUND webhook uses different
- * field names (`url` instead of `fileUrl`), mapped separately in the orchestrator.
+ * Builds the `channelProperties` object shared by Create Task and Task Messages.
+ *
+ * Message rules enforced here (all from the GA guide's "Create The Initial Inbound
+ * Task" section — they apply to both endpoints):
+ *   - `type` is `text` or `text-with-attachments`. Attachments require the latter;
+ *     for plain `text` the `attachments` field must be OMITTED (even `[]` is rejected).
+ *   - `text` is always sent as a string. For `text` it must contain non-whitespace;
+ *     for `text-with-attachments` it may be `""` (WxCC then supplies the fallback
+ *     "Here are your attachments") as long as at least one attachment is present.
+ *   - `direction` is always lowercase `inbound` — these two APIs only accept customer
+ *     messages; outbound replies come from flows/agents and arrive via webhook.
+ *   - an empty message (no usable text AND no attachments) is refused locally, since
+ *     WxCC would reject it with HTTP 400 / INVALID_CONTENT anyway.
+ *
+ * `channel` must be the same on Create Task and every later append for the task —
+ * a mismatch is accepted (202) and then fails asynchronously as
+ * `task-message:append-failed` / INVALID_CONTENT.
  */
-function toChannelParams(message: WxccOutboundMessagePayload): {
-  type: 'text' | 'text-with-attachments';
+function toChannelProperties(
+  channel: string,
+  message: WxccOutboundMessagePayload,
+): {
+  channelType: 'customMessaging';
+  channel: string;
   message: {
+    type: 'text' | 'text-with-attachments';
+    direction: 'inbound';
     aliasId: string;
     text: string;
-    timestamp: number;
-    attachments?: NormalizedAttachment[];
+    attachments?: { fileName: string; mimeType: string; url: string }[];
+    timestampEpoch: number;
   };
 } {
-  const hasAttachments = Boolean(message.attachments?.length);
+  const attachments = message.attachments ?? [];
+  const hasAttachments = attachments.length > 0;
+
+  if (!hasAttachments && message.text.trim() === '') {
+    throw new Error(
+      `Refusing to send an empty message to WxCC (channel "${channel}", alias ${message.aliasId}): ` +
+        'no text and no attachments. WxCC rejects this with INVALID_CONTENT.',
+    );
+  }
+
   return {
-    type: hasAttachments ? 'text-with-attachments' : 'text',
+    channelType: 'customMessaging',
+    channel,
     message: {
+      type: hasAttachments ? 'text-with-attachments' : 'text',
+      direction: 'inbound',
       aliasId: message.aliasId,
       text: message.text,
-      timestamp: message.timestamp,
-      ...(hasAttachments ? { attachments: message.attachments } : {}),
+      ...(hasAttachments
+        ? {
+            // Core's NormalizedAttachment calls the field `fileUrl`; the WxCC wire
+            // calls it `url`. `mimeType` is optional on the wire, but we always have one.
+            attachments: attachments.map((a) => ({
+              fileName: a.fileName,
+              mimeType: a.mimeType,
+              url: a.fileUrl,
+            })),
+          }
+        : {}),
+      timestampEpoch: message.timestamp,
     },
   };
 }
@@ -84,15 +131,16 @@ export class WxccTasksClient {
   /** Create the initial inbound task. Returns the WxCC taskId (response `data.id`). */
   async createTask(params: CreateTaskParams): Promise<string> {
     const body = {
-      // `origin`/`destination` are OBJECTS and the endpoint is `/v2/tasks` — matches
-      // the captured BYOC spec and a confirmed working request. (An earlier wrong base
-      // URL pointed at a different task API that demanded strings + entryPointId +
-      // mediaType; that was the wrong endpoint, not a real schema.)
-      origin: { id: params.originId, name: params.originName ?? params.originId },
-      destination: { id: params.destinationId, type: 'businessAddress' },
-      channelType: 'customMessaging',
-      channel: params.channel,
-      channelParams: toChannelParams(params.message),
+      // GA contract: `origin`/`destination` are address objects (`address` + `type`),
+      // not the beta `{id, type}`. `origin.type` is always `customerAddress`;
+      // `origin.name` is optional but we send it so agents see a display name.
+      origin: {
+        address: params.originAddress,
+        type: 'customerAddress',
+        name: params.originName ?? params.originAddress,
+      },
+      destination: { address: params.destinationAddress, type: 'businessAddress' },
+      channelProperties: toChannelProperties(params.channel, params.message),
     };
     const res = await this.request<{ data?: { id?: string } }>('POST', '/v2/tasks', body);
     const taskId = res?.data?.id;
@@ -100,15 +148,17 @@ export class WxccTasksClient {
     return taskId;
   }
 
-  /** Append a subsequent inbound message to an existing task. */
-  async appendMessage(taskId: string, message: WxccOutboundMessagePayload): Promise<void> {
-    const body = {
-      mediaType: 'customMessaging',
-      channelParams: toChannelParams(message),
-    };
-    // NOTE: create is confirmed at /v2/tasks; append/end are aligned to /v2 for
-    // consistency but not yet verified live — the first append (message #2 in a
-    // conversation) will confirm the path, same as create did.
+  /**
+   * Append a subsequent inbound message to an existing task. `channel` is required by
+   * the GA contract and must match the one the task was created with. The body has no
+   * origin/destination — the task ID in the URL identifies the conversation.
+   */
+  async appendMessage(
+    taskId: string,
+    channel: string,
+    message: WxccOutboundMessagePayload,
+  ): Promise<void> {
+    const body = { channelProperties: toChannelProperties(channel, message) };
     await this.request('POST', `/v2/tasks/${encodeURIComponent(taskId)}/messages`, body);
   }
 

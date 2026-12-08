@@ -4,6 +4,16 @@
 - **Captured:** July 2026
 - **Status at capture time:** Beta. "Contact your Cisco team if you want access to this feature."
 
+> **⚠️ PARTLY SUPERSEDED — read this before the JSON examples below.** This capture predates BYOC
+> going GA. The request and webhook **JSON shapes below are the old beta shapes and are no longer
+> what this middleware sends or expects.** Paths are unchanged (`POST /v2/tasks`,
+> `POST /v2/tasks/{taskId}/messages`); the bodies changed. The current contract is summarised in
+> `CLAUDE.md` → "WxCC API — GA (enhanced) BYOC contract" (beta → GA field mapping table, plus the
+> gotchas), and is implemented in `src/core/wxcc/tasks-client.ts` / `orchestrator.ts`. Concept
+> sections (responsibilities, auth, messaging policy, subscriptions, error handling, flows) still
+> apply. **TODO: re-capture this file from the GA guide** (developer.webex.com page saved
+> 2026-12-08) so the examples match.
+
 > Bring Your Own Custom Messaging Channel enables an external messaging channel to integrate with Webex Contact Center through a middleware application, while Webex Contact Center continues to manage routing, flows, agent handling, task state, transcripts, and reporting.
 
 In this model:

@@ -50,8 +50,8 @@ describe('Orchestrator inbound', () => {
     await orch.handleInboundMessage('webex-messaging', inbound({ text: 'first' }));
 
     expect(tasksClient.createTask).toHaveBeenCalledWith({
-      originId: 'customer-1',
-      destinationId: 'support@channel.biz',
+      originAddress: 'customer-1',
+      destinationAddress: 'support@channel.biz',
       channel: 'webex-messaging',
       message: { aliasId: 'alias-fixed', text: 'first', timestamp: 1000, attachments: [] },
     });
@@ -67,7 +67,7 @@ describe('Orchestrator inbound', () => {
     await orch.handleInboundMessage('webex-messaging', inbound({ text: 'first', senderName: 'Jane Customer' }));
 
     expect(tasksClient.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({ originId: 'customer-1', originName: 'Jane Customer' }),
+      expect.objectContaining({ originAddress: 'customer-1', originName: 'Jane Customer' }),
     );
   });
 
@@ -77,7 +77,9 @@ describe('Orchestrator inbound', () => {
     await orch.handleInboundMessage('webex-messaging', inbound({ text: 'second' }));
 
     expect(tasksClient.createTask).toHaveBeenCalledTimes(1);
-    expect(tasksClient.appendMessage).toHaveBeenCalledWith('task-1', {
+    // The GA Task Messages body requires `channel`, and it must match the one used at
+    // Create Task — so the orchestrator passes the same channelId it created with.
+    expect(tasksClient.appendMessage).toHaveBeenCalledWith('task-1', 'webex-messaging', {
       aliasId: 'alias-fixed',
       text: 'second',
       timestamp: 1000,
@@ -120,24 +122,41 @@ describe('Orchestrator inbound', () => {
 
     expect(tasksClient.createTask).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ channel: 'webex-messaging', destinationId: 'support@channel.biz' }),
+      expect.objectContaining({ channel: 'webex-messaging', destinationAddress: 'support@channel.biz' }),
     );
     expect(tasksClient.createTask).toHaveBeenNthCalledWith(
       2,
-      expect.objectContaining({ channel: 'teams', destinationId: 'support@teams.biz' }),
+      expect.objectContaining({ channel: 'teams', destinationAddress: 'support@teams.biz' }),
     );
   });
 });
 
 describe('Orchestrator outbound', () => {
+  // GA webhook shape: an agent reply on an INBOUND task. Note the two direction
+  // fields legitimately differ — `data.direction` is the TASK's direction (uppercase,
+  // INBOUND for customer-created tasks, even for agent replies) while
+  // `channelProperties.message.direction` is the MESSAGE's (lowercase). Only the
+  // latter says whether to relay.
   const outboundEvent: WxccOutboundEvent = {
     type: 'task-message:appended',
     data: {
       taskId: 'task-1',
-      messageDirection: 'OUTBOUND',
+      direction: 'INBOUND',
       senderType: 'agent',
       senderId: 'agent-9',
-      channelParams: { message: { aliasId: 'x', text: 'agent reply', timestamp: 2000 } },
+      channelProperties: {
+        channelType: 'customMessaging',
+        channel: 'webex-messaging',
+        message: {
+          messageId: 'm-1',
+          aliasId: 'x',
+          direction: 'outbound',
+          type: 'text',
+          text: 'agent reply',
+          timestamp: '1970-01-01T00:00:02.000Z',
+          timestampEpoch: 2000,
+        },
+      },
     },
   };
 
@@ -164,12 +183,22 @@ describe('Orchestrator outbound', () => {
       ...outboundEvent,
       data: {
         ...outboundEvent.data,
-        channelParams: {
+        channelProperties: {
+          ...outboundEvent.data!.channelProperties,
           message: {
-            aliasId: 'x',
+            ...outboundEvent.data!.channelProperties!.message,
+            type: 'text-with-attachments',
             text: 'here is the document',
-            timestamp: 2000,
-            attachments: [{ url: 'https://wxcc.example/signed/abc', mimeType: 'application/pdf', fileName: 'doc.pdf' }],
+            attachments: [
+              {
+                url: 'https://wxcc.example/signed/abc',
+                mimeType: 'application/pdf',
+                fileName: 'doc.pdf',
+                encrypted: false,
+                fileSize: 4096,
+                dropped: false,
+              },
+            ],
           },
         },
       },
@@ -184,11 +213,137 @@ describe('Orchestrator outbound', () => {
     });
   });
 
-  it('ignores inbound-direction events', async () => {
+  it('reads the message time from timestampEpoch (the ISO `timestamp` is now a string)', async () => {
     const { orch, store, sendOutboundMessage } = setup();
     await store.save({ taskId: 'task-1', channelId: 'webex-messaging', externalConversationId: 'room-1', recentAliasIds: [] });
-    await orch.handleOutboundEvent({ ...outboundEvent, data: { ...outboundEvent.data, messageDirection: 'INBOUND' } });
+
+    await orch.handleOutboundEvent(outboundEvent);
+
+    expect(sendOutboundMessage).toHaveBeenCalledWith(
+      'room-1',
+      expect.objectContaining({ timestamp: 2000 }), // a number, not '1970-01-01T00:00:02.000Z'
+    );
+  });
+
+  it('relays an attachment-only agent message (message.type "attachments", no text)', async () => {
+    const { orch, store, sendOutboundMessage } = setup();
+    await store.save({ taskId: 'task-1', channelId: 'webex-messaging', externalConversationId: 'room-1', recentAliasIds: [] });
+
+    await orch.handleOutboundEvent({
+      ...outboundEvent,
+      data: {
+        ...outboundEvent.data,
+        channelProperties: {
+          ...outboundEvent.data!.channelProperties,
+          message: {
+            ...outboundEvent.data!.channelProperties!.message,
+            type: 'attachments',
+            text: undefined,
+            attachments: [{ url: 'https://wxcc.example/signed/img', mimeType: 'image/png', fileName: 'a.png', encrypted: false }],
+          },
+        },
+      },
+    });
+
+    expect(sendOutboundMessage).toHaveBeenCalledWith(
+      'room-1',
+      expect.objectContaining({
+        text: '',
+        attachments: [{ fileName: 'a.png', mimeType: 'image/png', fileUrl: 'https://wxcc.example/signed/img' }],
+      }),
+    );
+  });
+
+  it('skips encrypted attachments with a warning (Webex Decryption SDK is not implemented)', async () => {
+    // Delivering an encrypted attachment would hand the customer ciphertext. Until the
+    // Decryption SDK is wired in, the text still goes through and the file is dropped
+    // loudly — better than a silent corrupt file.
+    const { orch, store, sendOutboundMessage } = setup();
+    await store.save({ taskId: 'task-1', channelId: 'webex-messaging', externalConversationId: 'room-1', recentAliasIds: [] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await orch.handleOutboundEvent({
+      ...outboundEvent,
+      data: {
+        ...outboundEvent.data,
+        channelProperties: {
+          ...outboundEvent.data!.channelProperties,
+          message: {
+            ...outboundEvent.data!.channelProperties!.message,
+            type: 'text-with-attachments',
+            text: 'see file',
+            attachments: [
+              { url: 'https://wxcc.example/signed/enc', mimeType: 'application/pdf', fileName: 'enc.pdf', encrypted: true },
+              { url: 'https://wxcc.example/signed/ok', mimeType: 'application/pdf', fileName: 'ok.pdf', encrypted: false },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(sendOutboundMessage).toHaveBeenCalledWith(
+      'room-1',
+      expect.objectContaining({
+        text: 'see file',
+        attachments: [{ fileName: 'ok.pdf', mimeType: 'application/pdf', fileUrl: 'https://wxcc.example/signed/ok' }],
+      }),
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('encrypted'));
+    warn.mockRestore();
+  });
+
+  it('ignores inbound-direction messages (echo of the customer\'s own message)', async () => {
+    const { orch, store, sendOutboundMessage } = setup();
+    await store.save({ taskId: 'task-1', channelId: 'webex-messaging', externalConversationId: 'room-1', recentAliasIds: [] });
+    await orch.handleOutboundEvent({
+      ...outboundEvent,
+      data: {
+        ...outboundEvent.data,
+        channelProperties: {
+          ...outboundEvent.data!.channelProperties,
+          message: { ...outboundEvent.data!.channelProperties!.message, direction: 'inbound' },
+        },
+      },
+    });
     expect(sendOutboundMessage).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges an inbound echo that carries no channelProperties without warning', async () => {
+    // The guide says an otherwise-successful notification can lack channelProperties.
+    // That alone is not an error and must not be mistaken for a pre-GA payload.
+    const { orch, sendOutboundMessage } = setup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await orch.handleOutboundEvent({
+      type: 'task-message:appended',
+      data: { taskId: 'task-1', direction: 'INBOUND' },
+    });
+
+    expect(sendOutboundMessage).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('warns loudly (and does not deliver) when a task-message:appended arrives in the pre-GA shape', async () => {
+    // Regression guard for the silent-failure mode: the old reader keyed on
+    // data.messageDirection === 'OUTBOUND'. If WxCC is still (or again) sending the
+    // legacy shape, replies would otherwise be dropped with no hint as to why.
+    const { orch, store, sendOutboundMessage } = setup();
+    await store.save({ taskId: 'task-1', channelId: 'webex-messaging', externalConversationId: 'room-1', recentAliasIds: [] });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await orch.handleOutboundEvent({
+      type: 'task-message:appended',
+      data: {
+        taskId: 'task-1',
+        messageDirection: 'OUTBOUND',
+        channelParams: { message: { aliasId: 'x', text: 'agent reply', timestamp: 2000 } },
+      },
+    } as unknown as WxccOutboundEvent);
+
+    expect(sendOutboundMessage).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/pre-GA|legacy/i));
+    warn.mockRestore();
   });
 
   it('drops events for an unknown taskId without throwing', async () => {

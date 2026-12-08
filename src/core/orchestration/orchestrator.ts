@@ -27,7 +27,17 @@ import type { WxccTasksClient } from '../wxcc/tasks-client';
 export interface WxccOutboundAttachment {
   url: string;
   fileName: string;
-  mimeType: string;
+  /** Optional on the wire (the GA guide makes MIME optional) — may be absent. */
+  mimeType?: string;
+  /**
+   * `true` when the org has attachment encryption enabled: `url` then points at
+   * ENCRYPTED bytes that need the Webex Decryption SDK before they're usable. Not
+   * implemented here (the demo org has it off) — see the skip in handleOutboundEvent.
+   */
+  encrypted?: boolean;
+  /** `false` for an accepted attachment (dropped ones are reported in securityComplianceInfo instead). */
+  dropped?: boolean;
+  fileSize?: number;
 }
 
 /**
@@ -44,15 +54,35 @@ export interface WxccOutboundEvent {
   type?: string;
   data?: {
     taskId?: string;
-    messageDirection?: string;
+    /**
+     * Direction of the TASK (uppercase, e.g. `INBOUND` — customer-created tasks stay
+     * INBOUND even when carrying an agent reply). NOT the message direction: read
+     * `channelProperties.message.direction` for that.
+     */
+    direction?: string;
     senderType?: 'system' | 'agent';
     senderId?: string;
-    channelParams?: {
+    /**
+     * GA message envelope (replaced the beta `channelParams` / `messageDirection`).
+     * Outbound webhooks carry the content; INBOUND success notifications carry only
+     * metadata (no text/attachments) and may omit this whole object, so every field
+     * is optional.
+     */
+    channelProperties?: {
+      channelType?: string;
+      channel?: string;
       message?: {
+        messageId?: string;
         aliasId?: string;
+        /** Lowercase, per message: `inbound` (customer) or `outbound` (agent/flow). */
+        direction?: 'inbound' | 'outbound';
+        /** `text`, `text-with-attachments`, or `attachments` (attachment-only agent message). */
+        type?: string;
         text?: string;
-        timestamp?: number;
-        /** Present when `channelParams.type` is `text-with-attachments` (outbound only). */
+        /** ISO-8601 string — NOT a number. Use `timestampEpoch` for the numeric time. */
+        timestamp?: string;
+        /** Message time, epoch milliseconds. */
+        timestampEpoch?: number;
         attachments?: WxccOutboundAttachment[];
       };
     };
@@ -117,11 +147,11 @@ export class Orchestrator {
         `[inbound] ${channelId} conv=${message.externalConversationId} from=${message.senderId} — new conversation, creating WxCC task`,
       );
       const taskId = await tasksClient.createTask({
-        originId: message.senderId,
+        originAddress: message.senderId,
         // Only meaningful on create — WxCC's Append Message has no origin/name
         // field, so senderName is simply unused on the append path below.
         originName: message.senderName,
-        destinationId: getBusinessAddress(channelId),
+        destinationAddress: getBusinessAddress(channelId),
         // channelId doubles as the WxCC `channel` field — every ChannelAdapter's
         // channelId is already required to equal its Control Hub channel name
         // (see channel-adapter.ts), so there's no separate value to look up here.
@@ -139,7 +169,9 @@ export class Orchestrator {
       console.log(
         `[inbound] ${channelId} conv=${message.externalConversationId} — existing task ${existing.taskId}, appending message (alias ${aliasId})`,
       );
-      await tasksClient.appendMessage(existing.taskId, payload);
+      // `channel` must match the one used at Create Task (the GA Task Messages body
+      // requires it) — it's the same channelId we created the task with.
+      await tasksClient.appendMessage(existing.taskId, channelId, payload);
       await store.recordAlias(existing.taskId, aliasId);
     }
   };
@@ -209,15 +241,42 @@ export class Orchestrator {
     // Subscriptions API delivers the INBOUND echo (our own customer message,
     // already handled on the inbound path), the asset webhook delivers the
     // OUTBOUND agent/flow reply. Only the latter gets relayed back to the channel.
-    if (event.data?.messageDirection !== 'OUTBOUND') {
+    //
+    // Which one it is lives in `channelProperties.message.direction` (lowercase,
+    // per MESSAGE). Do NOT use `data.direction`: that's the TASK's direction and is
+    // INBOUND for agent replies on customer-created tasks too.
+    const data = event.data;
+    const m = data?.channelProperties?.message;
+    if (!data || !m?.direction) {
+      // No message envelope. Two very different causes, so tell them apart:
+      //  - pre-GA payload (`messageDirection` / `channelParams`): the platform is
+      //    still sending the beta shape, and every agent reply would be dropped.
+      //    This is the silent-failure mode of the GA migration — make it loud.
+      //  - an inbound success ack that simply carries no message metadata (the GA
+      //    guide says channelProperties may be absent): nothing to relay, not an error.
+      const legacy = data as { messageDirection?: unknown; channelParams?: unknown } | undefined;
+      if (legacy?.messageDirection !== undefined || legacy?.channelParams !== undefined) {
+        console.warn(
+          `[wxcc] task ${taskRef} task-message:appended is in the pre-GA (legacy) shape ` +
+            '(channelParams/messageDirection, no channelProperties.message.direction) — NOT relaying. ' +
+            'This middleware speaks the GA BYOC contract; check that the org is on the enhanced BYOC release.',
+        );
+      } else {
+        console.log(
+          `[wxcc] task ${taskRef} task-message:appended — no channelProperties.message (ack without message metadata), nothing to relay`,
+        );
+      }
+      return;
+    }
+    if (m.direction !== 'outbound') {
       console.log(
         `[wxcc] task ${taskRef} task-message:appended INBOUND ` +
-          `(alias ${event.data?.channelParams?.message?.aliasId}) — echo of customer message, ack only`,
+          `(alias ${m.aliasId}) — echo of customer message, ack only`,
       );
       return;
     }
 
-    const taskId = event.data.taskId;
+    const taskId = data.taskId;
     if (!taskId) return;
 
     const record = await store.findByTaskId(taskId);
@@ -235,24 +294,49 @@ export class Orchestrator {
       return;
     }
 
-    const m = event.data.channelParams?.message ?? {};
-    const outbound: NormalizedOutboundMessage = {
-      text: m.text ?? '',
-      // Field-name mapping happens HERE, once: WxCC's wire shape uses `url`, core's
-      // NormalizedAttachment uses `fileUrl` (see WxccOutboundAttachment's comment).
-      // `url` is a short-lived signed URL per the spec — the adapter must fetch it
-      // (via FileRelay.fetch) before delivering, not persist it.
-      attachments: (m.attachments ?? []).map((a) => ({
+    // Field-name mapping happens HERE, once: WxCC's wire shape uses `url`, core's
+    // NormalizedAttachment uses `fileUrl` (see WxccOutboundAttachment's comment).
+    // `url` is a short-lived signed URL per the spec — the adapter must fetch it
+    // (via FileRelay.fetch) before delivering, not persist it.
+    const attachments: NormalizedOutboundMessage['attachments'] = [];
+    for (const a of m.attachments ?? []) {
+      if (a.dropped) continue; // rejected by a scan; reported in securityComplianceInfo, not deliverable
+      if (a.encrypted) {
+        // The URL points at ciphertext. Relaying it would hand the customer a corrupt
+        // file, so skip it loudly instead. Needs the Webex Decryption SDK to support.
+        console.warn(
+          `[wxcc] task ${taskId} outbound attachment "${a.fileName}" is encrypted — skipping ` +
+            '(Webex Decryption SDK not implemented; disable attachment encryption in the org to relay files)',
+        );
+        continue;
+      }
+      attachments.push({
         fileName: a.fileName,
-        mimeType: a.mimeType,
+        // MIME is optional on the wire; the adapter still needs *a* type to upload with.
+        mimeType: a.mimeType ?? 'application/octet-stream',
         fileUrl: a.url,
-      })),
-      timestamp: m.timestamp ?? 0,
-      senderType: event.data.senderType,
-      senderId: event.data.senderId,
+      });
+    }
+
+    const text = m.text ?? '';
+    if (text.trim() === '' && attachments.length === 0) {
+      console.warn(
+        `[wxcc] task ${taskId} task-message:appended OUTBOUND had nothing deliverable ` +
+          '(no text, and every attachment was dropped/encrypted) — not relaying',
+      );
+      return;
+    }
+
+    const outbound: NormalizedOutboundMessage = {
+      text,
+      attachments,
+      // `timestampEpoch` (epoch ms, number). The sibling `timestamp` is an ISO string.
+      timestamp: m.timestampEpoch ?? 0,
+      senderType: data.senderType,
+      senderId: data.senderId,
     };
     console.log(
-      `[wxcc] task ${taskId} task-message:appended OUTBOUND from ${event.data.senderType ?? 'unknown'} ` +
+      `[wxcc] task ${taskId} task-message:appended OUTBOUND from ${data.senderType ?? 'unknown'} ` +
         `— delivering to ${record.channelId} conv=${record.externalConversationId}`,
     );
     await adapter.sendOutboundMessage(record.externalConversationId, outbound);

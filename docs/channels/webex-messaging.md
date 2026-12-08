@@ -47,7 +47,7 @@ See [`docs/webex-messaging-webhooks.md`](../webex-messaging-webhooks.md) for the
 
 ### Sender identity
 
-The `senderId` sent to WxCC's Create Task becomes the `origin.id`. This implementation prefers the sender's **email address** (fetched in the same message-text API call) over the raw Webex `personId` URN — emails display better to agents and route more intuitively. Falls back to the personId only if the message has no email field.
+The `senderId` sent to WxCC's Create Task becomes the `origin.address` (with `origin.type: "customerAddress"`). This implementation prefers the sender's **email address** (fetched in the same message-text API call) over the raw Webex `personId` URN — emails display better to agents and route more intuitively. Falls back to the personId only if the message has no email field.
 
 `senderName` (becomes `origin.name`) is fetched separately via `client.getPersonDisplayName(personId)` — `GET /v1/people/{personId}` — since neither the webhook nor `GET /v1/messages/{id}` exposes a display name. Cached per `personId` in the client so a chatty conversation doesn't re-fetch it every message. Create-only: Append Message has no origin field, so this only matters for the first message in a conversation.
 
