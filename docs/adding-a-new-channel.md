@@ -183,7 +183,7 @@ What follows is the layer *around* that checklist: how to actually execute it, e
 
 4. **Verify the manifest** (`manifest.ts`): step 1's skill already wired `channelId` to a new `config.ts` entry — confirm it matches the Control Hub channel name, and set `capabilities` honestly — `attachments: true` only once inbound staging and outbound upload are actually implemented and tested, not just because the platform itself supports files.
 
-5. **Registry:** already done by step 1 (one `import` + one `registerChannel(...)` call in `src/core/registry.ts`) — verify it's there and matches the Webex example's pattern.
+5. **Registry:** already done by step 1 (one `import`, one `CHANNEL_SLUGS` entry and one `KNOWN_CHANNELS` entry in `src/core/registry.ts`) — verify it's there and matches the Webex example's pattern.
 
 6. **Environment variables** (`.env.example`): step 1 added a placeholder section — replace the placeholder credential names/values with whatever your platform actually needs, with clear comments explaining where each comes from.
 

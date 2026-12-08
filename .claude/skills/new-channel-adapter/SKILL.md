@@ -82,7 +82,7 @@ style exactly):
    * Business address configured on THIS channel's own Custom Messaging asset —
    * NOT shareable with another channel's value. See
    * docs/architecture-multi-channel.md -> "Per-channel WxCC config: business
-   * address isn't shared either" for why (destination.id resolves to exactly
+   * address isn't shared either" for why (destination.address resolves to exactly
    * one asset -> one entry point -> one flow).
    */
   businessAddress: env('<SLUG_UPPER>_BUSINESS_ADDRESS'),
@@ -102,18 +102,30 @@ values like `changeme-<slug>-...`. Never put a real credential in `.env.example`
 
 ## Step 4 — Register the adapter
 
-Edit `src/core/registry.ts`. Per the checklist, this must be a **one-line**
-addition — if it needs more than that, the core/adapter boundary has a leak;
-stop and flag it rather than special-casing the new channel inside core:
+Edit `src/core/registry.ts`. Per the checklist, this must stay a **tiny, mechanical**
+addition (one import, one `CHANNEL_SLUGS` entry, one `KNOWN_CHANNELS` entry) — if it
+needs more than that, the core/adapter boundary has a leak; stop and flag it rather
+than special-casing the new channel inside core:
 
 ```ts
 import { <camelSlug>Adapter } from '../channels/<slug>/adapter';
 // ...
-export function registerAllChannels(): void {
-  registerChannel(webexMessagingAdapter);
-  registerChannel(<camelSlug>Adapter);
-}
+export const CHANNEL_SLUGS = {
+  webexMessaging: 'webex-messaging',
+  teams: 'teams',
+  <camelSlug>: '<slug>',            // <- the slug operators put in ENABLED_CHANNELS
+} as const;
+// ...
+const KNOWN_CHANNELS: Record<ChannelSlug, ChannelAdapter> = {
+  // ...existing entries...
+  [CHANNEL_SLUGS.<camelSlug>]: <camelSlug>Adapter,
+};
 ```
+
+The slug is a FIXED identifier (lowercase, kebab-case), deliberately separate from
+`channelId`/`<SLUG_UPPER>_CHANNEL_NAME`, which is configurable. `registerAllChannels()`
+and `resolveEnabledChannels()` (the `ENABLED_CHANNELS` parser) pick the new channel up
+automatically — don't edit them.
 
 ## Step 5 — Wire the webhook route (app.ts / server.ts)
 
@@ -126,11 +138,16 @@ requirement they missed:
 1. In `src/app.ts`, add an optional field to `AppRoutes` for the new inbound
    route (following `webexInbound`'s doc comment style), and mount it:
    ```ts
-   app.use('/webhooks/<slug>', routes.<camelSlug>Inbound);
+   app.use(CHANNEL_WEBHOOK_PATHS['<slug>'], routes.<camelSlug>Inbound);
    ```
+   (add `'<slug>': '/webhooks/<slug>'` to `CHANNEL_WEBHOOK_PATHS` in `src/webhook-paths.ts` —
+   it's a `Record<ChannelSlug, string>`, so forgetting is a compile error; it also feeds the
+   boot log of webhook URLs.)
 2. In `src/server.ts`, import the new adapter + its `webhook-route.ts` export,
    build its router the same way `webexMessagingWebhookRoute(...)` is built, and
-   pass it into `createApp({...})`.
+   pass it into `createApp({...})` **only when the channel is enabled** — i.e.
+   `isEnabled(CHANNEL_SLUGS.<camelSlug>) ? <camelSlug>WebhookRoute(...) : undefined`,
+   mirroring the existing Webex/Teams lines (`ENABLED_CHANNELS` support).
 3. If (and only if) this channel will support attachments, it needs its own
    `FileRelay` instance owned by the adapter module (same pattern as
    `webexMessagingFileRelay`) and its own `/files/<slug>` mount — per

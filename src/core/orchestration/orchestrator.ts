@@ -100,9 +100,9 @@ export interface OrchestratorDeps {
   getAdapter: (channelId: string) => ChannelAdapter | undefined;
   /**
    * Resolves a channelId to the WxCC business address (Create Task's
-   * `destination.id`) for that channel's own Custom Messaging asset. A
+   * `destination.address`) for that channel's own Custom Messaging asset. A
    * function, not a single value — per docs/wxcc-byoc-custom-messaging.md,
-   * `destination.id` resolves to exactly one asset, which resolves to exactly
+   * `destination.address` resolves to exactly one asset, which resolves to exactly
    * one entry point/flow, so each channel with its own routing needs its own
    * asset and therefore its own business address. Kept as a lookup (mirroring
    * `getAdapter` above) rather than a single string, which would silently

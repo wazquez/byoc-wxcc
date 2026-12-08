@@ -173,7 +173,7 @@ trace, or throwing and losing the text too.
 | `TEAMS_APP_PASSWORD` | App registration's client secret — used in the outbound OAuth client-credentials flow | Azure Bot resource registration |
 | `TEAMS_TENANT_ID` | **Only required for a SINGLE-tenant app registration** (Azure's current default) — the real Entra tenant ID, used to build the OAuth login URL instead of the fixed multi-tenant `botframework.com` placeholder. Leave unset for a multi-tenant registration. Check which type you registered before assuming — guessing wrong fails every outbound send at the OAuth step. See `client.ts` and `docs/teams-webhooks.md` -> "Sending replies back to the user". | Azure Bot resource registration |
 | `TEAMS_CHANNEL_NAME` | Name of this channel as registered in the adapter (must match Control Hub's Custom Messaging channel name for correlation) | Control Hub: Custom Messaging channel config |
-| `TEAMS_BUSINESS_ADDRESS` | WxCC side: the business address configured on THIS channel's own Custom Messaging asset — sent as `destination.id` in Create Task calls. Per-channel (not shareable with `WEBEX_MESSAGING_BUSINESS_ADDRESS`) — see `Orchestrator.getBusinessAddress` in `orchestrator.ts` | Control Hub: Custom Messaging asset config |
+| `TEAMS_BUSINESS_ADDRESS` | WxCC side: the business address configured on THIS channel's own Custom Messaging asset — sent as `destination.address` in Create Task calls. Per-channel (not shareable with `WEBEX_MESSAGING_BUSINESS_ADDRESS`) — see `Orchestrator.getBusinessAddress` in `orchestrator.ts` | Control Hub: Custom Messaging asset config |
 
 Note there is no `TEAMS_WEBHOOK_SECRET`-style variable — Teams has no shared-secret
 scheme to configure; verification is entirely against Microsoft's public keys, scoped
@@ -219,10 +219,11 @@ of reusing Webex's. The webhook URL for this channel's inbound side is
   equivalent (also unmodeled) caveat there.
 - **Inbound JWT verification confirmed against a live Azure Bot resource / Teams
   tenant** (this is how the `serviceurl` claim-casing gap in `docs/teams-webhooks.md`
-  was actually found — not from docs alone). **Not yet confirmed end-to-end**,
-  though: a successful `verifyInboundWebhook` round-trip into a WxCC Create Task /
-  Task Message and an agent reply making it back out via `sendOutboundMessage`
-  hasn't been observed yet. Every method is also unit-tested
+  was actually found — not from docs alone). **The full round trip is also confirmed**
+  (Dec 2026, against the GA BYOC contract, in a new Teams tenant): a customer message
+  becomes a WxCC Create Task / Task Message, and an agent reply comes back out via
+  `sendOutboundMessage` into Teams — text only, attachments are not implemented.
+  Every method is also unit-tested
   (`tests/teams-signature.test.ts`, `tests/teams-adapter.test.ts`,
   `tests/teams-client.test.ts`) against fakes/mocks.
 

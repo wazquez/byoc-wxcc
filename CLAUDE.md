@@ -126,6 +126,11 @@ without modifying the WxCC integration. Full contract and rationale:
   `src/channels/webex-messaging/`): that platform's inbound webhook + signature
   verification, payload parsing into the shared normalized message shape, resolving
   that platform's conversation ID, and sending replies back out via that platform's API.
+- **Which channels a deployment runs is config, not a branch:** `ENABLED_CHANNELS` (comma-separated
+  slugs: `webex-messaging`, `teams`; unset = all) selects them. One image/`main` can be deployed as
+  Webex-only, Teams-only, or multi-channel. Slugs are fixed in `src/core/registry.ts`
+  (`CHANNEL_SLUGS`) and are NOT the configurable `*_CHANNEL_NAME` values. A disabled channel's
+  webhook route isn't mounted (404) and its env vars aren't needed; an unknown slug fails at startup.
 - Every adapter implements the same `ChannelAdapter` interface (defined in
   `src/core/channel-adapter.ts`) — core only ever talks to a channel through that
   interface.
@@ -232,7 +237,7 @@ Gotchas that bite in practice:
   call End Task after confirming the earlier one is genuinely stale.
 - `CHANNEL_ASSET_UNDEFINED` — custom-messaging asset not found (check the failing channel's
   own `*_BUSINESS_ADDRESS` var, e.g. `WEBEX_MESSAGING_BUSINESS_ADDRESS` — this is per-channel,
-  not a single global value, since `destination.id` resolves to one specific asset).
+  not a single global value, since `destination.address` resolves to one specific asset).
 - `ENTRY_POINT_NOT_FOUND`, `FEATURE_FLAG_DISABLED`, `ORG_DIGITAL_CONTACT_LIMIT_EXCEEDED` — org/config issues.
 - `CONVERSATION_CREATION_FAILED` — routing or flow issue.
 
@@ -281,13 +286,13 @@ Gotchas that bite in practice:
   a mismatched or missing secret → 401). See `docs/wxcc-webhooks-cc.md` for the recommended
   event list and the request shape.
 
-**Teams channel — second channel, in progress (not yet a confirmed end-to-end slice):**
+**Teams channel — second channel, working end-to-end (text only):**
 - ✅ `src/channels/teams/` fully implements the `ChannelAdapter` contract (JWT
   verification, inbound parsing, outbound send via the Bot Framework Connector),
   unit-tested (`tests/teams-*.test.ts`). Inbound JWT verification has been
-  confirmed against live Teams traffic; a full round-trip (customer message →
-  WxCC task → agent reply delivered back into Teams) has not yet been confirmed
-  working end-to-end as a whole.
+  confirmed against live Teams traffic, and the full round-trip (customer message →
+  WxCC task → agent reply delivered back into Teams) has been confirmed working
+  against the GA BYOC contract (Dec 2026, in a new Teams tenant).
 - ❌ Attachments: not implemented (`capabilities.attachments: false`) — inbound
   ignored, outbound dropped with a console warning rather than sent.
 - **Two confirmed live discrepancies vs. Microsoft's own docs** (both fixed, both

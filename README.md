@@ -12,7 +12,7 @@ For more context, see the project instructions in [`CLAUDE.md`](CLAUDE.md) (spec
 
 ## Quickstart
 
-**Prerequisites:** Node.js ≥20
+**Prerequisites:** Node.js ≥24
 
 ### 1. Set up environment
 
@@ -24,6 +24,10 @@ Edit `.env` and fill in the values:
 - **WxCC Service App credentials** — See [`docs/webex-service-app-auth.md`](docs/webex-service-app-auth.md) for where these come from
 - **Webex Messaging bot token** — Create a bot in the [Webex developer portal](https://developer.webex.com)
 - **Webhook secret** — You'll generate this when registering the webhooks
+- **`ENABLED_CHANNELS`** *(optional)* — comma-separated channel slugs to run (`webex-messaging`, `teams`).
+  Unset runs every shipped channel; set it to run just one (e.g. a Webex-only or Teams-only deployment
+  from the same image). A disabled channel's webhook URL returns 404 and its credentials aren't needed.
+  The server logs the enabled channels and their webhook URLs at startup (`[boot] …`).
 
 ### 2. Install & run
 
@@ -109,7 +113,7 @@ To add a new messaging platform (Teams, Telegram, etc.):
 1. Capture your platform's webhook/API spec (shaped like [`docs/webex-messaging-webhooks.md`](docs/webex-messaging-webhooks.md))
 2. Copy `src/channels/_channel-template/` to `src/channels/<your-channel>/`
 3. Implement the four adapter methods, following the Webex reference implementation
-4. Register in `src/core/registry.ts` (one line)
+4. Register in `src/core/registry.ts` (one import + a slug entry + a `KNOWN_CHANNELS` entry)
 5. Add environment variables to `.env.example`
 6. Write `docs/channels/<your-channel>.md` documenting your implementation
 
@@ -139,7 +143,7 @@ See [`docs/adding-a-new-channel.md`](docs/adding-a-new-channel.md) for the step-
 
 ## Status
 
-**Demo/reference only** — not production-hardened. The vertical slice (one message round-trip end-to-end, text and file attachments) is complete and tested. Known deferrals: attachment encryption (the demo org has it disabled — see `docs/channels/webex-messaging.md` "Known limitations") and a persistent/shared correlation and file-staging store (both are in-memory, single-instance).
+**Demo/reference only** — not production-hardened. The vertical slice (one message round-trip end-to-end, text and file attachments) is complete and tested for Webex Messaging; Teams works end-to-end for text (no attachments yet). Both speak the GA BYOC contract. Known deferrals: attachment encryption (the demo org has it disabled — see `docs/channels/webex-messaging.md` "Known limitations") and a persistent/shared correlation and file-staging store (both are in-memory, single-instance).
 
 ## License
 

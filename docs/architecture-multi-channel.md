@@ -190,9 +190,9 @@ exists for one channel, is exactly the kind of retrofit this design is meant to 
 ## Per-channel WxCC config: business address isn't shared either
 
 Easy to miss, and a real bug this project hit once already: a channel's WxCC
-**business address** (Create Task's `destination.id`) is just as channel-specific
+**business address** (Create Task's `destination.address`) is just as channel-specific
 as its `channelId`, and for the same structural reason. Per
-`docs/wxcc-byoc-custom-messaging.md`, `destination.id` resolves to exactly one
+`docs/wxcc-byoc-custom-messaging.md`, `destination.address` resolves to exactly one
 Custom Messaging **asset**, which resolves to exactly one **entry point**, mapped
 to exactly one **flow**. A second channel that needs its own routing (its own
 queue/skill/flow) needs its own asset in Control Hub — and therefore its own
@@ -204,11 +204,31 @@ channels that route differently.
 `businessAddressByChannel` map at the composition root — the same place
 `registerAllChannels()` and each channel's route wiring already happen. Adding a
 channel means adding one entry to that map (and its own `*_BUSINESS_ADDRESS` env
-var), exactly as mechanical as the one-line `registerChannel()` addition in
+var), exactly as mechanical as the one-entry addition to `KNOWN_CHANNELS` in
 `registry.ts`. Skipping this and reusing an existing channel's business address
 "temporarily" will not fail loudly — it will route the new channel's tasks into
 the wrong (or a nonexistent) asset, something that only an actual end-to-end test
 is likely to surface.
+
+## Running a subset of channels (`ENABLED_CHANNELS`)
+
+One codebase, one image, one `main` — which channels a *deployment* runs is configuration,
+not a branch. `ENABLED_CHANNELS` is a comma-separated list of channel **slugs**
+(`webex-messaging`, `teams`, ...). Unset/empty = every shipped channel, so existing
+deployments are unaffected.
+
+- `registry.ts` owns the slugs (`CHANNEL_SLUGS`) and parsing (`resolveEnabledChannels`): an
+  unknown slug or an empty list fails at startup with the valid values listed.
+- `registerAllChannels(enabled)` registers only those adapters, so a disabled channel can't be
+  resolved by the orchestrator.
+- `server.ts` (the composition root) mounts a channel's webhook route and builds its
+  `businessAddressByChannel` entry only when enabled — a disabled channel's URL is a 404 and its
+  env vars aren't needed. `/files` is mounted only when Webex is enabled.
+- Slugs are fixed in code; `channelId`/`*_CHANNEL_NAME` stay configurable (must match Control Hub),
+  which is exactly why they can't be the toggle.
+
+For separate services (isolation, one WxCC org per channel), deploy the same image more than once
+with a different `ENABLED_CHANNELS` (and that service's own credentials).
 
 ## Checklist: adding a new channel
 
@@ -220,7 +240,8 @@ is likely to surface.
    If you do build attachment support, read "Attachments across channels" above first —
    `FileRelay` is available to you, but whether/how to use it is your platform's call,
    not a copy of the Webex adapter's specific choices.
-4. Register the adapter in `src/core/registry.ts` (one line — core does not otherwise change).
+4. Register the adapter in `src/core/registry.ts`: one import, one `CHANNEL_SLUGS` entry (its fixed
+   `ENABLED_CHANNELS` slug) and one `KNOWN_CHANNELS` entry — core does not otherwise change.
 5. Add the new channel's own credentials to `.env.example` (never commit real values).
 6. Add the channel's own `*_BUSINESS_ADDRESS` env var and one entry to
    `businessAddressByChannel` in `server.ts` — see "Per-channel WxCC config:

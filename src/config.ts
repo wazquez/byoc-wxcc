@@ -29,6 +29,15 @@ export const config = {
    */
   publicBaseUrl: env('PUBLIC_BASE_URL'),
 
+  /**
+   * Comma-separated channel slugs to run, e.g. `webex-messaging,teams`. Raw string on
+   * purpose: parsing + validation (and the list of valid slugs) live in
+   * core/registry.ts `resolveEnabledChannels`, next to the adapters they name. Unset =
+   * every shipped channel (non-breaking default). Lets ONE image run as a Webex-only,
+   * Teams-only, or multi-channel deployment without branches.
+   */
+  enabledChannels: env('ENABLED_CHANNELS'),
+
   /** WxCC Service App OAuth credentials + org. */
   wxcc: {
     clientId: env('WXCC_SERVICE_APP_CLIENT_ID'),
@@ -54,8 +63,8 @@ export const config = {
     channelName: env('WEBEX_MESSAGING_CHANNEL_NAME', 'webex-messaging'),
     /**
      * Business address configured on THIS channel's own Custom Messaging asset
-     * (Create Task destination.id). Lives per-channel, not under `wxcc` above,
-     * because destination.id resolves to exactly one asset -> one entry point ->
+     * (Create Task destination.address). Lives per-channel, not under `wxcc` above,
+     * because destination.address resolves to exactly one asset -> one entry point ->
      * one flow (docs/wxcc-byoc-custom-messaging.md) — a second channel with its
      * own routing needs its own asset, hence its own business address. See
      * Orchestrator's `getBusinessAddress` lookup in orchestrator.ts.
@@ -89,7 +98,7 @@ export const config = {
      * Business address configured on THIS channel's own Custom Messaging asset —
      * NOT shareable with another channel's value. See
      * docs/architecture-multi-channel.md -> "Per-channel WxCC config: business
-     * address isn't shared either" for why (destination.id resolves to exactly
+     * address isn't shared either" for why (destination.address resolves to exactly
      * one asset -> one entry point -> one flow).
      */
     businessAddress: env('TEAMS_BUSINESS_ADDRESS'),

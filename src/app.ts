@@ -6,6 +6,7 @@
 // root (server.ts). The health route needs no dependencies and is always present.
 
 import express, { type Express, type Router } from 'express';
+import { CHANNEL_WEBHOOK_PATHS, WXCC_WEBHOOK_PATH } from './webhook-paths';
 
 export interface AppRoutes {
   /** Webex Messaging inbound webhook (customer -> middleware). */
@@ -39,9 +40,9 @@ export function createApp(routes: AppRoutes = {}): Express {
     res.status(200).json({ status: 'ok', node: process.version });
   });
 
-  if (routes.webexInbound) app.use('/webhooks/webex-messaging', routes.webexInbound);
-  if (routes.teamsInbound) app.use('/webhooks/teams', routes.teamsInbound);
-  if (routes.wxccOutbound) app.use('/webhooks/wxcc', routes.wxccOutbound);
+  if (routes.webexInbound) app.use(CHANNEL_WEBHOOK_PATHS['webex-messaging'], routes.webexInbound);
+  if (routes.teamsInbound) app.use(CHANNEL_WEBHOOK_PATHS.teams, routes.teamsInbound);
+  if (routes.wxccOutbound) app.use(WXCC_WEBHOOK_PATH, routes.wxccOutbound);
   if (routes.files) app.use('/files', routes.files);
 
   return app;

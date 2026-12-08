@@ -9,7 +9,8 @@ Then follow the checklist in [`docs/architecture-multi-channel.md`](../../../doc
    `parseInboundEvent`, and `sendOutboundMessage` for your platform.
 3. Set `channelId` to match the channel name you configure in WxCC Control Hub,
    and set `capabilities` honestly.
-4. Register the adapter in `src/core/registry.ts` (one line).
+4. Register the adapter in `src/core/registry.ts` (one import, one `CHANNEL_SLUGS` entry, one
+   `KNOWN_CHANNELS` entry — and add its path to `CHANNEL_WEBHOOK_PATHS` in `src/webhook-paths.ts`).
 5. Add your channel's credentials to `.env.example`.
 6. Add your channel's own `*_BUSINESS_ADDRESS` env var and one entry in
    `businessAddressByChannel` (`server.ts`) — **do not skip this or reuse another
