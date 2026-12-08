@@ -103,6 +103,32 @@ export const config = {
      */
     businessAddress: env('TEAMS_BUSINESS_ADDRESS'),
   },
+
+  /**
+   * Telegram (Bot API) channel config.
+   *
+   * Auth is a bot token (from @BotFather) in the API URL path; inbound requests are
+   * authenticated by a shared secret header, NOT an HMAC — see docs/telegram-webhooks.md.
+   */
+  telegram: {
+    /** Bot token from @BotFather. Appears in API URLs — never log those. */
+    botToken: env('TELEGRAM_BOT_TOKEN'),
+    /**
+     * The `secret_token` passed to setWebhook (1-256 chars, A-Za-z0-9_-). Telegram
+     * echoes it in the X-Telegram-Bot-Api-Secret-Token header on every delivery.
+     */
+    webhookSecret: env('TELEGRAM_WEBHOOK_SECRET'),
+    /** Must match the Custom Messaging channel name in Control Hub. */
+    channelName: env('TELEGRAM_CHANNEL_NAME', 'telegram'),
+    /**
+     * Business address configured on THIS channel's own Custom Messaging asset —
+     * NOT shareable with another channel's value. See
+     * docs/architecture-multi-channel.md -> "Per-channel WxCC config: business
+     * address isn't shared either" for why (destination.address resolves to exactly
+     * one asset -> one entry point -> one flow).
+     */
+    businessAddress: env('TELEGRAM_BUSINESS_ADDRESS'),
+  },
 } as const;
 
 export type Config = typeof config;

@@ -17,6 +17,7 @@ import type { ChannelSlug } from './core/registry'; // type-only: erased at buil
 export const CHANNEL_WEBHOOK_PATHS: Record<ChannelSlug, string> = {
   'webex-messaging': '/webhooks/webex-messaging',
   teams: '/webhooks/teams',
+  telegram: '/webhooks/telegram',
 };
 
 /** WxCC -> middleware: asset-level outbound webhook AND Subscriptions API events. */

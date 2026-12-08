@@ -8,7 +8,8 @@ async function freshRegistry() {
   const registry = await import('../src/core/registry');
   const { webexMessagingAdapter } = await import('../src/channels/webex-messaging/adapter');
   const { teamsAdapter } = await import('../src/channels/teams/adapter');
-  return { ...registry, webexMessagingAdapter, teamsAdapter };
+  const { telegramAdapter } = await import('../src/channels/telegram/adapter');
+  return { ...registry, webexMessagingAdapter, teamsAdapter, telegramAdapter };
 }
 
 beforeEach(() => vi.resetModules());
@@ -23,7 +24,7 @@ describe('resolveEnabledChannels (parses ENABLED_CHANNELS)', () => {
     // before the toggle existed.
     const { resolveEnabledChannels, KNOWN_CHANNEL_SLUGS } = await freshRegistry();
     expect(resolveEnabledChannels(raw)).toEqual([...KNOWN_CHANNEL_SLUGS]);
-    expect(KNOWN_CHANNEL_SLUGS).toEqual(['webex-messaging', 'teams']);
+    expect(KNOWN_CHANNEL_SLUGS).toEqual(['webex-messaging', 'teams', 'telegram']);
   });
 
   it('returns just the listed channels', async () => {
@@ -51,9 +52,14 @@ describe('resolveEnabledChannels (parses ENABLED_CHANNELS)', () => {
 
 describe('registerAllChannels', () => {
   it('registers every shipped channel when called with no argument (back-compat)', async () => {
-    const { registerAllChannels, listChannels, webexMessagingAdapter, teamsAdapter } = await freshRegistry();
+    const { registerAllChannels, listChannels, webexMessagingAdapter, teamsAdapter, telegramAdapter } =
+      await freshRegistry();
     registerAllChannels();
-    expect(listChannels().map((a) => a.channelId)).toEqual([webexMessagingAdapter.channelId, teamsAdapter.channelId]);
+    expect(listChannels().map((a) => a.channelId)).toEqual([
+      webexMessagingAdapter.channelId,
+      teamsAdapter.channelId,
+      telegramAdapter.channelId,
+    ]);
   });
 
   it('registers ONLY the enabled channels; the others are not resolvable', async () => {

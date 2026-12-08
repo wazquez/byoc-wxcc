@@ -10,6 +10,7 @@ import type { ChannelAdapter } from './channel-adapter';
 // The single, intentional core -> channel reference (see registerAllChannels below).
 import { webexMessagingAdapter } from '../channels/webex-messaging/adapter';
 import { teamsAdapter } from '../channels/teams/adapter';
+import { telegramAdapter } from '../channels/telegram/adapter';
 
 const adapters = new Map<string, ChannelAdapter>();
 
@@ -47,6 +48,7 @@ export function listChannels(): ChannelAdapter[] {
 export const CHANNEL_SLUGS = {
   webexMessaging: 'webex-messaging',
   teams: 'teams',
+  telegram: 'telegram',
 } as const;
 
 export type ChannelSlug = (typeof CHANNEL_SLUGS)[keyof typeof CHANNEL_SLUGS];
@@ -55,6 +57,7 @@ export type ChannelSlug = (typeof CHANNEL_SLUGS)[keyof typeof CHANNEL_SLUGS];
 const KNOWN_CHANNELS: Record<ChannelSlug, ChannelAdapter> = {
   [CHANNEL_SLUGS.webexMessaging]: webexMessagingAdapter,
   [CHANNEL_SLUGS.teams]: teamsAdapter,
+  [CHANNEL_SLUGS.telegram]: telegramAdapter,
 };
 
 export const KNOWN_CHANNEL_SLUGS = Object.keys(KNOWN_CHANNELS) as ChannelSlug[];

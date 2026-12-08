@@ -127,8 +127,8 @@ without modifying the WxCC integration. Full contract and rationale:
   verification, payload parsing into the shared normalized message shape, resolving
   that platform's conversation ID, and sending replies back out via that platform's API.
 - **Which channels a deployment runs is config, not a branch:** `ENABLED_CHANNELS` (comma-separated
-  slugs: `webex-messaging`, `teams`; unset = all) selects them. One image/`main` can be deployed as
-  Webex-only, Teams-only, or multi-channel. Slugs are fixed in `src/core/registry.ts`
+  slugs: `webex-messaging`, `teams`, `telegram`; unset = all) selects them. One image/`main` can be
+  deployed as Webex-only, Teams-only, Telegram-only, or multi-channel. Slugs are fixed in `src/core/registry.ts`
   (`CHANNEL_SLUGS`) and are NOT the configurable `*_CHANNEL_NAME` values. A disabled channel's
   webhook route isn't mounted (404) and its env vars aren't needed; an unknown slug fails at startup.
 - Every adapter implements the same `ChannelAdapter` interface (defined in
@@ -162,6 +162,14 @@ with two different verification schemes. Implementations are separate, never sha
 - Replay check (V2): optional `X-WebExCC-Timestamp` against body `comciscotimestamp` (±5min).
 - Implementation: `src/core/webhooks/signature.ts` + `src/core/webhooks/route.ts` (core,
   channel-agnostic).
+
+**Telegram webhooks (inbound customer messages):**
+- See `docs/telegram-webhooks.md`.
+- Scheme: **no body signature.** Telegram echoes the `secret_token` given to `setWebhook` in the
+  `X-Telegram-Bot-Api-Secret-Token` header; the adapter compares it in constant time to
+  `TELEGRAM_WEBHOOK_SECRET` (empty secret = reject everything). Not an HMAC — do not copy the Webex code.
+- Quirk: text and sender name arrive inline, so there is no follow-up fetch (unlike Webex).
+- Implementation: `src/channels/telegram/signature.ts` + `adapter.ts` (channel-specific).
 
 **WxCC OAuth token refresh:**
 - See `docs/webex-service-app-auth.md`.
@@ -307,6 +315,24 @@ Gotchas that bite in practice:
   initially populated inside a `ChannelAdapter` method — `resolveExternalConversationId`
   — that this codebase's webhook routes never actually call; useful reading
   before building the next channel's equivalent cache, if it needs one).
+
+**Telegram channel — third channel, working end-to-end (text only):**
+- ✅ `src/channels/telegram/` implements the full `ChannelAdapter` contract: secret-header
+  verification, inbound parsing (private chats only, `chat.id` as conversation ID, caption used when
+  there is no text), outbound `sendMessage` (no `parse_mode`, split at 4096 chars, `429` retry honoring
+  `retry_after`). Unit-tested (`tests/telegram-*.test.ts`). Core changes: only the registry entry.
+- ❌ Attachments: not implemented (`capabilities.attachments: false`) — inbound media dropped (caption
+  kept), outbound dropped with a console warning.
+- **Decisions:** a bare `/start` is swallowed (otherwise every task opens with "/start"); edits,
+  groups and other bots are ignored; a `403` (customer blocked the bot) is log-only and does not end
+  the task.
+- ✅ **Confirmed live (Dec 2026):** a customer text message reaches an agent as a WxCC task, and the
+  agent's reply is delivered back into the Telegram chat. That covers the secret-header check, the
+  inbound parsing and `sendMessage`. **Still untested live:** edits, groups, the `403` blocked-bot
+  case, `429` retry, replies over 4096 chars, and the `/start` swallow. The payload examples in the
+  spec doc are still constructed from the docs; items listed there under "Not confirmed" remain open.
+- Webhook registration (`setWebhook`) is manual and out-of-band, like the WxCC subscriptions; the
+  command is in `.env.example`. See `docs/channels/telegram.md`.
 
 ## Working agreements
 

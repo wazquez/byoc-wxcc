@@ -34,6 +34,7 @@ describe('describeWebhooks (boot log lines)', () => {
     expect(CHANNEL_WEBHOOK_PATHS).toEqual({
       'webex-messaging': '/webhooks/webex-messaging',
       teams: '/webhooks/teams',
+      telegram: '/webhooks/telegram',
     });
   });
 });

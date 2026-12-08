@@ -24,8 +24,8 @@ Edit `.env` and fill in the values:
 - **WxCC Service App credentials** — See [`docs/webex-service-app-auth.md`](docs/webex-service-app-auth.md) for where these come from
 - **Webex Messaging bot token** — Create a bot in the [Webex developer portal](https://developer.webex.com)
 - **Webhook secret** — You'll generate this when registering the webhooks
-- **`ENABLED_CHANNELS`** *(optional)* — comma-separated channel slugs to run (`webex-messaging`, `teams`).
-  Unset runs every shipped channel; set it to run just one (e.g. a Webex-only or Teams-only deployment
+- **`ENABLED_CHANNELS`** *(optional)* — comma-separated channel slugs to run (`webex-messaging`, `teams`, `telegram`).
+  Unset runs every shipped channel; set it to run just one (e.g. a Webex-only, Teams-only or Telegram-only deployment
   from the same image). A disabled channel's webhook URL returns 404 and its credentials aren't needed.
   The server logs the enabled channels and their webhook URLs at startup (`[boot] …`).
 
@@ -47,11 +47,13 @@ curl http://localhost:8080/healthz
 
 ### 4. Register the webhooks (manual, one-time)
 
-Two Webex products call this middleware, and neither webhook is created by the app:
+Webex, Microsoft Teams and Telegram call this middleware, and none of these webhooks is created by the app:
 
 | Webhook | Points at | Verified with |
 |---|---|---|
 | **Webex Messaging** (inbound customer messages) | `<public-url>/webhooks/webex-messaging` | `WEBEX_MESSAGING_WEBHOOK_SECRET` |
+| **Microsoft Teams** (inbound customer messages) | `<public-url>/webhooks/teams` (Azure Bot messaging endpoint) | Bot Framework JWT checked against `TEAMS_APP_ID` (no shared secret) |
+| **Telegram** (inbound customer messages) | `<public-url>/webhooks/telegram` (register with `setWebhook`, see `.env.example`) | `TELEGRAM_WEBHOOK_SECRET`, sent back in the `X-Telegram-Bot-Api-Secret-Token` header (not an HMAC) |
 | **WxCC asset webhook** (outbound agent/flow replies) | `<public-url>/webhooks/wxcc` | `WXCC_ASSET_WEBHOOK_SECRET` |
 | **WxCC subscriptions** (task lifecycle: `task:new`, `task:failed`, …) | `<public-url>/webhooks/wxcc` (same route) | `WXCC_ASSET_WEBHOOK_SECRET` (same secret) |
 
@@ -97,6 +99,8 @@ src/
 │   └── files/                  # FileRelay — re-hosts attachment bytes across the WxCC<->channel boundary
 ├── channels/          # Channel implementations (one per platform)
 │   ├── webex-messaging/        # Reference implementation
+│   ├── teams/                  # Microsoft Teams (text only)
+│   ├── telegram/               # Telegram (text only)
 │   └── _channel-template/      # Copy this to add a new channel
 └── config.ts          # Centralized env loading
 
@@ -143,7 +147,7 @@ See [`docs/adding-a-new-channel.md`](docs/adding-a-new-channel.md) for the step-
 
 ## Status
 
-**Demo/reference only** — not production-hardened. The vertical slice (one message round-trip end-to-end, text and file attachments) is complete and tested for Webex Messaging; Teams works end-to-end for text (no attachments yet). Both speak the GA BYOC contract. Known deferrals: attachment encryption (the demo org has it disabled — see `docs/channels/webex-messaging.md` "Known limitations") and a persistent/shared correlation and file-staging store (both are in-memory, single-instance).
+**Demo/reference only** — not production-hardened. The vertical slice (one message round-trip end-to-end, text and file attachments) is complete and tested for Webex Messaging; Teams and Telegram work end-to-end for text (no attachments yet). All three speak the GA BYOC contract. Known deferrals: attachment encryption (the demo org has it disabled — see `docs/channels/webex-messaging.md` "Known limitations") and a persistent/shared correlation and file-staging store (both are in-memory, single-instance).
 
 ## License
 

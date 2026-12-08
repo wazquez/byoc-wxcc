@@ -56,16 +56,18 @@ src/
       manifest.ts
     _channel-template/ # Copy this folder to start a new channel. Every file has TODOs.
     teams/             # Second channel, built from the template. See docs/channels/teams.md.
-    telegram/          # (later)
+    telegram/          # Third channel, text only. See docs/channels/telegram.md.
 docs/
   architecture-multi-channel.md   # this file
   adding-a-new-channel.md          # step-by-step walkthrough for the next channel
   wxcc-byoc-custom-messaging.md
   webex-messaging-webhooks.md
   teams-webhooks.md
+  telegram-webhooks.md
   channels/
     webex-messaging.md             # channel-specific notes, gotchas, links
     teams.md                       # ditto, for Teams
+    telegram.md                    # ditto, for Telegram
 ```
 
 ## The `ChannelAdapter` contract (conceptual — implement in TypeScript)

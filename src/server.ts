@@ -25,6 +25,8 @@ import { webexMessagingAdapter, webexMessagingFileRelay } from './channels/webex
 import { webexMessagingWebhookRoute } from './channels/webex-messaging/webhook-route';
 import { teamsAdapter } from './channels/teams/adapter';
 import { teamsWebhookRoute } from './channels/teams/webhook-route';
+import { telegramAdapter } from './channels/telegram/adapter';
+import { telegramWebhookRoute } from './channels/telegram/webhook-route';
 
 function buildOrchestrator(enabled: readonly ChannelSlug[]): Orchestrator {
   // State + auth: in-memory for the first slice, both behind swappable interfaces.
@@ -56,6 +58,9 @@ function buildOrchestrator(enabled: readonly ChannelSlug[]): Orchestrator {
       : {}),
     ...(enabled.includes(CHANNEL_SLUGS.teams)
       ? { [config.teams.channelName]: config.teams.businessAddress }
+      : {}),
+    ...(enabled.includes(CHANNEL_SLUGS.telegram)
+      ? { [config.telegram.channelName]: config.telegram.businessAddress }
       : {}),
   };
 
@@ -91,6 +96,9 @@ function main(): void {
       : undefined,
     teamsInbound: isEnabled(CHANNEL_SLUGS.teams)
       ? teamsWebhookRoute(teamsAdapter, orchestrator.handleInboundMessage)
+      : undefined,
+    telegramInbound: isEnabled(CHANNEL_SLUGS.telegram)
+      ? telegramWebhookRoute(telegramAdapter, orchestrator.handleInboundMessage)
       : undefined,
     wxccOutbound: wxccWebhookRoute({
       secret: config.wxcc.assetWebhookSecret,

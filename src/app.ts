@@ -13,6 +13,8 @@ export interface AppRoutes {
   webexInbound?: Router;
   /** Teams (Bot Framework messaging endpoint) inbound webhook (customer -> middleware). */
   teamsInbound?: Router;
+  /** Telegram Bot API inbound webhook (customer -> middleware). */
+  telegramInbound?: Router;
   /** WxCC outbound webhook (agent/flow reply -> middleware). */
   wxccOutbound?: Router;
   /**
@@ -42,6 +44,7 @@ export function createApp(routes: AppRoutes = {}): Express {
 
   if (routes.webexInbound) app.use(CHANNEL_WEBHOOK_PATHS['webex-messaging'], routes.webexInbound);
   if (routes.teamsInbound) app.use(CHANNEL_WEBHOOK_PATHS.teams, routes.teamsInbound);
+  if (routes.telegramInbound) app.use(CHANNEL_WEBHOOK_PATHS.telegram, routes.telegramInbound);
   if (routes.wxccOutbound) app.use(WXCC_WEBHOOK_PATH, routes.wxccOutbound);
   if (routes.files) app.use('/files', routes.files);
 
