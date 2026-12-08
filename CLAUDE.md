@@ -170,8 +170,8 @@ with two different verification schemes. Implementations are separate, never sha
 Cisco moved BYOC from beta to GA and changed the JSON structures (paths unchanged:
 `POST /v2/tasks`, `POST /v2/tasks/{taskId}/messages`). This middleware speaks **only the GA
 contract** — the old and new schemas are not interchangeable and must never be sent together.
-Source of truth: the BYOC guide + Cisco's "BYOC and Work Item migration guide" (see the capture
-notes at the top of `docs/wxcc-byoc-custom-messaging.md`). Implemented in
+Source of truth: the published BYOC guide, captured in `docs/wxcc-byoc-custom-messaging.md`
+(re-captured 2026-12-08 from the GA page; it also has a beta → GA field table). Implemented in
 `src/core/wxcc/tasks-client.ts` (requests) and `src/core/orchestration/orchestrator.ts`
 (webhook reader) — if the API changes again, those two files are the whole blast radius.
 
